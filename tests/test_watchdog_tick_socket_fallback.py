@@ -1,13 +1,7 @@
 """Regression test for the watchdog tick-socket fallback patch in the built Hermes image."""
-import os
-import subprocess
-import sys
+from image_probe import run_probe
 
 
-# Same image name the build produces; the env vars match config/compose.env.
-IMAGE = os.environ.get("HERMES_SOCKET_TEST_IMAGE") or (
-    f"{os.environ.get('HERMES_IMAGE', 'kakalin/hermes-agent')}:{os.environ.get('HERMES_VERSION', 'v0.23.1')}"
-)
 PROBE = r'''
 import asyncio
 import errno
@@ -40,24 +34,10 @@ asyncio.run(main())
 '''
 
 
-def main() -> int:
-    result = subprocess.run(
-        [
-            "docker", "run", "--rm",
-            "--entrypoint", "/opt/hermes/.venv/bin/python",
-            "-w", "/opt/hermes",
-            IMAGE, "-c", PROBE,
-        ],
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, (
-        "watchdog tick socket fallback regressed\n"
-        f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
-    )
-    print(f"OK: {IMAGE} serves the loop tick witness on loopback TCP when AF_UNIX is refused")
-    return 0
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    run_probe(
+        PROBE,
+        "HERMES_SOCKET_TEST_IMAGE",
+        "watchdog tick socket fallback regressed",
+        "serves the loop tick witness on loopback TCP when AF_UNIX is refused",
+    )

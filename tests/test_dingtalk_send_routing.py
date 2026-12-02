@@ -1,13 +1,7 @@
 """Regression test for the DingTalk send-routing patch in the built Hermes image."""
-import os
-import subprocess
-import sys
+from image_probe import run_probe
 
 
-# Same image name the build produces; the env vars match config/compose.env.
-IMAGE = os.environ.get("HERMES_DINGTALK_TEST_IMAGE") or (
-    f"{os.environ.get('HERMES_IMAGE', 'kakalin/hermes-agent')}:{os.environ.get('HERMES_VERSION', 'v0.23.1')}"
-)
 PROBE = r'''
 import asyncio
 import json
@@ -66,24 +60,10 @@ assert webhook_body["msgtype"] == "markdown", webhook_body
 '''
 
 
-def main() -> int:
-    result = subprocess.run(
-        [
-            "docker", "run", "--rm",
-            "--entrypoint", "/opt/hermes/.venv/bin/python",
-            "-w", "/opt/hermes",
-            IMAGE, "-c", PROBE,
-        ],
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, (
-        "DingTalk send routing regressed\n"
-        f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
-    )
-    print(f"OK: {IMAGE} routes DingTalk cid targets through the robot API with webhook fallback")
-    return 0
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    run_probe(
+        PROBE,
+        "HERMES_DINGTALK_TEST_IMAGE",
+        "DingTalk send routing regressed",
+        "routes DingTalk cid targets through the robot API with webhook fallback",
+    )

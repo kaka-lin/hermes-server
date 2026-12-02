@@ -1,13 +1,7 @@
 """Regression test for the Discord image-caption patch in the built Hermes image."""
-import os
-import subprocess
-import sys
+from image_probe import run_probe
 
 
-# Same image name the build produces; the env vars match config/compose.env.
-IMAGE = os.environ.get("HERMES_DISCORD_TEST_IMAGE") or (
-    f"{os.environ.get('HERMES_IMAGE', 'kakalin/hermes-agent')}:{os.environ.get('HERMES_VERSION', 'v0.23.1')}"
-)
 PROBE = r'''
 from gateway.platforms.base import _ExtractedResponse
 from plugins.platforms.discord.adapter import DiscordAdapter
@@ -37,24 +31,10 @@ for e in (extracted("字" * 2001, [("/tmp/a.png", False)]),
 '''
 
 
-def main() -> int:
-    result = subprocess.run(
-        [
-            "docker", "run", "--rm",
-            "--entrypoint", "/opt/hermes/.venv/bin/python",
-            "-w", "/opt/hermes",
-            IMAGE, "-c", PROBE,
-        ],
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, (
-        "Discord image caption regressed\n"
-        f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
-    )
-    print(f"OK: {IMAGE} sends a reply's text and its MEDIA image as one Discord message")
-    return 0
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    run_probe(
+        PROBE,
+        "HERMES_DISCORD_TEST_IMAGE",
+        "Discord image caption regressed",
+        "sends a reply's text and its MEDIA image as one Discord message",
+    )

@@ -47,6 +47,14 @@ patch 對應 `config/compose.env` 的 `HERMES_VERSION`。換版本後套不上�
 
 回歸測試：[`test_dingtalk_upload_images.py`](../tests/test_dingtalk_upload_images.py)。
 
+### `discord-image-caption.patch`
+
+改 `plugins/platforms/discord/adapter_media.py`。上游把回覆拆成文字和附件後，先送文字，再把 `MEDIA:` 圖片另外送一則（說明是空的），貼文和配圖變成兩則訊息。
+
+`DiscordMediaMixin` 覆寫 `_extract_response_content`：回覆有 `MEDIA:` 本機圖片、文字不超過單則上限（`MAX_MESSAGE_LENGTH`，2000 字）時，把文字搬成第一張圖的說明，文字那則不送。`send_multiple_images` 本來就把第一個說明當訊息內文，所以送出來是一則有內文又附圖的訊息。文字超過上限、`[[as_document]]`、沒有本機圖片時照上游分開送。
+
+回歸測試：[`test_discord_image_caption.py`](../tests/test_discord_image_caption.py)。
+
 ### `control-socket-stale-inode.patch`
 
 改 `gateway/control_socket.py`。容器沒有正常結束時，data dir 會留下 `gateway.sock`。在 Docker Desktop 的 bind mount 上，新容器 stat 不到也刪不掉它，bind 回 `EADDRINUSE`，gateway 每次啟動都失敗、被 s6 無限重啟。

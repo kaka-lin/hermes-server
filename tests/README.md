@@ -8,6 +8,7 @@ python3 tests/test_cron_run_stats.py              # scripts/cron_run_stats.py �
 python3 tests/test_dingtalk_send_routing.py       # dingtalk-send-routing.patch 在 image 裡有沒有生效
 python3 tests/test_dingtalk_soft_newlines.py      # dingtalk-soft-newlines.patch 在 image 裡有沒有生效
 python3 tests/test_dingtalk_upload_images.py      # dingtalk-upload-images.patch 在 image 裡有沒有生效
+python3 tests/test_discord_image_caption.py       # discord-image-caption.patch 在 image 裡有沒有生效
 python3 tests/test_control_socket_stale_inode.py  # control-socket-stale-inode.patch 在 image 裡有沒有生效
 python3 tests/test_watchdog_tick_socket_fallback.py  # watchdog-tick-socket-fallback.patch 在 image 裡有沒有生效
 ```

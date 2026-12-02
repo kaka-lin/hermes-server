@@ -1,0 +1,38 @@
+--- a/plugins/platforms/discord/adapter_media.py	2026-11-27 16:33:21
++++ b/plugins/platforms/discord/adapter_media.py	2026-11-27 16:33:46
+@@ -54,6 +54,35 @@
+ 
+ 
+ class DiscordMediaMixin:
++    async def _extract_response_content(self, response, event, session_key, *, is_ephemeral_response):
++        """Upstream split, then send the text and its ``MEDIA:`` images as one message (see below)."""
++        extracted = await super()._extract_response_content(
++            response, event, session_key, is_ephemeral_response=is_ephemeral_response)
++        self._attach_text_to_images(extracted)
++        return extracted
++
++    def _attach_text_to_images(self, extracted: Any) -> None:
++        """Move the reply text onto its ``MEDIA:`` images as their caption, so Discord sends one message.
++
++        Upstream sends the text, then the images as a second message with an empty caption.
++        ``send_multiple_images`` posts the first caption as the message body, so an image tuple carrying
++        the text gives one message with the attachments. Text over one message's limit, ``[[as_document]]``
++        and replies without a local image stay as upstream sends them.
++        """
++        from urllib.parse import quote
++
++        text = extracted.text_content
++        if extracted.force_document_attachments or not text or len(text) > self.MAX_MESSAGE_LENGTH:
++            return
++        local = [path for path, is_voice in extracted.media_files
++                 if not is_voice and Path(path).suffix.lower() in {".jpg", ".jpeg", ".png", ".webp", ".gif"}]
++        if not local:
++            return
++        captioned = [(f"file://{quote(path)}", text if i == 0 else "") for i, path in enumerate(local)]
++        extracted.images = captioned + list(extracted.images)
++        extracted.media_files = [m for m in extracted.media_files if m[0] not in local]
++        extracted.text_content = ""
++
+     @staticmethod
+     def _discord_upload_limit_bytes(channel: Any) -> int:
+         """Return the effective Discord attachment size limit for *channel*.

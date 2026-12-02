@@ -1,0 +1,91 @@
+--- a/plugins/platforms/dingtalk/adapter.py	2026-11-27 12:24:40
++++ b/plugins/platforms/dingtalk/adapter.py	2026-11-27 16:28:22
+@@ -591,9 +591,86 @@
+         return await self.send(chat_id=chat_id, content=f"{caption}\n\n{image_block}" if caption else image_block, reply_to=reply_to, metadata=metadata)
+ 
+     async def send_image_file(self, chat_id: str, image_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None, metadata=None, **kwargs) -> SendResult:
+-        """Webhook replies cannot upload local images."""
+-        return SendResult(success=False, error=_NO_LOCAL_UPLOAD % ("image uploads", "media upload"))
++        """Upload a local image (OpenAPI media upload), then send it through the robot API.
++
++        Session webhooks carry only text/markdown, so the image goes out as a separate ``sampleImageMsg``:
++        one-on-one to the sender's staff id in a DM, or to the group by ``openConversationId``. DM and group
++        chat ids both start with ``cid``, so the chat type comes from the last inbound message.
++        """
++        if caption:
++            await self.send(chat_id=chat_id, content=caption, reply_to=reply_to, metadata=metadata)
++        token = await self._get_access_token()
++        if not self._http_client or not token:
++            return SendResult(success=False, error=_NO_LOCAL_UPLOAD % ("image uploads", "media upload"))
++        message = self._message_contexts.get(chat_id)
++        is_dm = message is not None and str(getattr(message, "conversation_type", "1")) != "2"
++        body: dict[str, Any] = {"robotCode": self._robot_code, "msgKey": "sampleImageMsg"}
++        if is_dm:
++            staff_id = getattr(message, "sender_staff_id", "") or ""
++            if not staff_id:
++                return SendResult(success=False, error="DingTalk DM image needs the sender's staff id")
++            url, body["userIds"] = "https://api.dingtalk.com/v1.0/robot/oToMessages/batchSend", [staff_id]
++        else:
++            url, body["openConversationId"] = "https://api.dingtalk.com/v1.0/robot/groupMessages/send", chat_id
++        media_id = await self._upload_image(image_path, token)
++        if not media_id:
++            return SendResult(success=False, error="DingTalk media upload failed")
++        try:
++            body["msgParam"] = json.dumps({"photoURL": media_id})
++            resp = await self._http_client.post(url, headers={"x-acs-dingtalk-access-token": token}, json=body, timeout=15.0)
++            resp.raise_for_status()
++        except Exception as e:
++            logger.error("[%s] Image send error: %s", self.name, e)
++            return SendResult(success=False, error=f"DingTalk image send failed: {e}")
++        if resp.json().get("processQueryKey"):
++            return SendResult(success=True, message_id=uuid.uuid4().hex[:12])
++        return SendResult(success=False, error=f"DingTalk image send not acknowledged: {resp.text[:200]}")
+ 
++    async def _upload_image(self, image_path: str, token: str) -> Optional[str]:
++        """Upload a local image to DingTalk media storage; return its ``media_id``, or None on failure."""
++        try:
++            with open(image_path, "rb") as image:
++                upload = await self._http_client.post(
++                    "https://oapi.dingtalk.com/media/upload", params={"access_token": token, "type": "image"},
++                    files={"media": (image_path.rsplit("/", 1)[-1], image)}, timeout=30.0)
++            media_id = upload.json().get("media_id")
++        except Exception as e:
++            logger.error("[%s] Media upload error for %s: %s", self.name, image_path, e)
++            return None
++        if not media_id:
++            logger.warning("[%s] Media upload refused for %s: %s", self.name, image_path, upload.text[:200])
++        return media_id or None
++
++    async def _embed_images(self, text: str, media_files: list) -> tuple[str, list]:
++        """Embed ``MEDIA:`` images in the markdown text by ``media_id`` so text and image are ONE message.
++
++        Returns ``(text, remaining media)``. Images that fail to upload, and non-image media, stay in the
++        list and go out separately through the normal attachment path.
++        """
++        images = [path for path, is_voice in media_files
++                  if not is_voice and path.lower().endswith((".jpg", ".jpeg", ".png", ".webp", ".gif"))]
++        token = await self._get_access_token() if images and self._http_client else None
++        if not token:
++            return text, media_files
++        embedded = {}
++        for path in images:
++            media_id = await self._upload_image(path, token)
++            if media_id:
++                embedded[path] = media_id
++        if not embedded:
++            return text, media_files
++        blocks = "\n\n".join(f"![image]({media_id})" for media_id in embedded.values())
++        return (f"{text}\n\n{blocks}" if text else blocks), [m for m in media_files if m[0] not in embedded]
++
++    async def _extract_response_content(self, response, event, session_key, *, is_ephemeral_response):
++        """Upstream split, then fold ``MEDIA:`` images back into the text (see ``_embed_images``)."""
++        extracted = await super()._extract_response_content(
++            response, event, session_key, is_ephemeral_response=is_ephemeral_response)
++        if not extracted.force_document_attachments:
++            extracted.text_content, extracted.media_files = await self._embed_images(
++                extracted.text_content, extracted.media_files)
++        return extracted
++
+     async def send_document(self, chat_id: str, file_path: str, caption: Optional[str] = None, file_name: Optional[str] = None, reply_to=None, metadata=None, **kwargs) -> SendResult:
+         """Webhook replies cannot upload local files."""
+         return SendResult(success=False, error=_NO_LOCAL_UPLOAD % ("file attachments", "message send"))

@@ -1,0 +1,37 @@
+--- a/plugins/platforms/dingtalk/adapter.py	2026-11-27 11:54:00
++++ b/plugins/platforms/dingtalk/adapter.py	2026-11-27 11:54:29
+@@ -738,7 +738,8 @@
+ 
+     @staticmethod
+     def _normalize_markdown(text: str) -> str:
+-        """Work around DingTalk renderer quirks: blank line before numbered lists, dedent ``` fences."""
++        """Work around DingTalk renderer quirks: blank line before numbered lists, dedent ``` fences, and
++        hard line breaks (DingTalk's markdown joins single newlines into one paragraph)."""
+         lines = text.split("\n")
+         out = []
+         for i, line in enumerate(lines):
+@@ -746,6 +747,15 @@
+             if prev and _NUMBERED_RE.match(line.strip()) and not _NUMBERED_RE.match(prev):
+                 out.append("")
+             out.append(line.lstrip() if line.strip().startswith("```") else line)
++        # Two trailing spaces mark a markdown hard break; code inside ``` fences is left untouched.
++        in_fence = False
++        for i, line in enumerate(out):
++            if line.lstrip().startswith("```"):
++                in_fence = not in_fence
++                continue
++            next_line = out[i + 1] if i + 1 < len(out) else ""
++            if not in_fence and line.strip() and next_line.strip() and not line.endswith("  "):
++                out[i] = line + "  "
+         return "\n".join(out)
+ 
+ 
+@@ -795,6 +805,8 @@
+         import httpx
+     except ImportError:
+         return send_error("httpx not installed")
++    # Same markdown fixes as the live adapter's send(); cron scripts' `hermes send` comes through here.
++    message = DingTalkAdapter._normalize_markdown(message)
+     extra = getattr(pconfig, "extra", {}) or {}
+     # 1. Official robot API — routes to the named group by openConversationId, so several cid groups
+     #    can each be addressed; the static webhook below is bound to one group only.

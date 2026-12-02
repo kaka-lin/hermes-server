@@ -236,12 +236,14 @@ python3 tests/test_dingtalk_send_routing.py
 
 ## 這個 image 和上游的差異
 
-上游的 DingTalk 有兩個問題，這個 image 在 build 時都修好了，不需要自己處理：
+上游的 DingTalk 有四個問題，這個 image 在 build 時都修好了，不需要自己處理：
 
 - **bot 不回訊息**：上游到執行期才裝 `dingtalk-stream`，Stream handler 會綁錯，每則訊息都報 `_IncomingHandler` 沒有 `raw_process`。[`Dockerfile`](../../Dockerfile) 改成 build 時就裝好。
 - **送不到指定群組**：上游的 `send_message` 認不得 `dingtalk:cid...` 這種目標，也只會用 webhook 綁定的那個群組。[`dingtalk-send-routing.patch`](../../patches/dingtalk-send-routing.patch) 修好這兩點，見[送到指定群組](#送到指定群組)。
+- **換行被併成一段**：DingTalk 的 Markdown 把單一換行當空格，每句一行的內容會擠成一行。[`dingtalk-soft-newlines.patch`](../../patches/dingtalk-soft-newlines.patch) 送出前在行尾加兩個空格（強制換行），gateway 回覆和 `hermes send` 都套用。
+- **收不到圖片**：上游的 `send_image_file` 寫死回傳失敗，`MEDIA:` 附的本機圖片送不出去。[`dingtalk-upload-images.patch`](../../patches/dingtalk-upload-images.patch) 改成上傳後以 `media_id` 嵌進 Markdown，圖和文字合成同一則送出，私訊和群組都可以；排程的 `hermes send` 傳圖還不支援。
 
-兩個修正的完整原因見 [`skills/patch-dingtalk/SKILL.md`](../../skills/patch-dingtalk/SKILL.md)。
+前兩個修正的完整原因見 [`skills/patch-dingtalk/SKILL.md`](../../skills/patch-dingtalk/SKILL.md)。
 
 [official]: https://hermes-agent.nousresearch.com/docs/user-guide/messaging/dingtalk
 [config-example]: ../../config.example.yaml

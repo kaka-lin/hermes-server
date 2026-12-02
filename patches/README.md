@@ -24,6 +24,29 @@ patch 對應 `config/compose.env` 的 `HERMES_VERSION`。換版本後套不上�
 
 回歸測試：[`test_dingtalk_send_routing.py`](../tests/test_dingtalk_send_routing.py)。
 
+### `dingtalk-soft-newlines.patch`
+
+改 `plugins/platforms/dingtalk/adapter.py`。DingTalk 的 Markdown 訊息會把單一換行併成同一段，每句一行的貼文、清單式回報都會擠成一行：
+
+- `_normalize_markdown` 在「下一行也有字」的行尾加兩個空格（Markdown 的強制換行）。空行、最後一行、本來就有強制換行的行不動，``` 區塊內的程式碼也不動。
+- `_standalone_send` 送出前也呼叫 `_normalize_markdown`。排程腳本的 `hermes send` 走這條路，上游原本沒有處理。
+
+這個 diff 是在 `dingtalk-send-routing.patch` 套用後的檔案上算的，檔名排在它後面，`apply.py` 依檔名順序套用。重算時 `a/` 要先套上 routing patch。
+
+回歸測試：[`test_dingtalk_soft_newlines.py`](../tests/test_dingtalk_soft_newlines.py)。
+
+### `dingtalk-upload-images.patch`
+
+改 `plugins/platforms/dingtalk/adapter.py` 的 `send_image_file`。上游寫死回傳失敗（session webhook 只能送文字和 Markdown），agent 回覆裡 `MEDIA:` 附的本機圖片在 DingTalk 一律收不到：
+
+- 先用 Client ID / Secret 換的 access token，把圖上傳到 `oapi.dingtalk.com/media/upload`（`type=image`），拿到 `media_id`。
+- **圖文一則**：覆寫 `_extract_response_content`，上游把回覆拆成文字和附件後，把 `MEDIA:` 圖片以 `![image](media_id)` 接回文字，整則用原本的 Markdown 回覆送出（session webhook 和機器人 API 的 Markdown 都認 `media_id`，實測過）。`[[as_document]]` 時不合併。
+- **上傳失敗或走其他路徑時**，圖片留在附件清單，改由 `send_image_file` 用機器人 API 另外送 `sampleImageMsg`：私訊用 `robot/oToMessages/batchSend` 送給發話人的 staff ID，群組用 `robot/groupMessages/send` 送到 `openConversationId`。私訊和群組的 chat id 都是 `cid` 開頭，所以用 adapter 記住的最近一則訊息的 `conversation_type` 判斷；沒有紀錄時當群組送。
+
+排程的 `hermes send`（`_standalone_send`）傳圖沒有實作。這個 diff 是在 `dingtalk-soft-newlines.patch` 套用後的檔案上算的，檔名排在它後面。
+
+回歸測試：[`test_dingtalk_upload_images.py`](../tests/test_dingtalk_upload_images.py)。
+
 ### `control-socket-stale-inode.patch`
 
 改 `gateway/control_socket.py`。容器沒有正常結束時，data dir 會留下 `gateway.sock`。在 Docker Desktop 的 bind mount 上，新容器 stat 不到也刪不掉它，bind 回 `EADDRINUSE`，gateway 每次啟動都失敗、被 s6 無限重啟。
